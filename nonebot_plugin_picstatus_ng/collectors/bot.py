@@ -7,7 +7,13 @@ from nonebot import get_bots, logger
 from nonebot.matcher import current_bot
 
 from ..config import config
-from ..misc_statistics import bot_connect_time, bot_info_cache, recv_num, send_num
+from ..misc_statistics import (
+    bot_connect_time,
+    bot_info_cache,
+    get_message_count_provider,
+    recv_num,
+    send_num,
+)
 from ..util import format_timedelta
 from . import normal_collector
 
@@ -63,7 +69,17 @@ async def get_bot_status(bot: "BaseBot", now_time: datetime) -> BotStatus:
         else "未知"
     )
 
-    msg_rec, msg_sent = await get_ob11_msg_num(bot)
+    msg_rec, msg_sent = (None, None)
+    if message_count_provider := get_message_count_provider():
+        try:
+            msg_rec, msg_sent = await message_count_provider(bot)
+        except Exception as e:
+            logger.warning(
+                "External message count provider failed: "
+                f"{e.__class__.__name__}: {e}",
+            )
+    if msg_rec is None and msg_sent is None:
+        msg_rec, msg_sent = await get_ob11_msg_num(bot)
     if msg_rec is None:
         msg_rec = recv_num.get(bot.self_id)
     if msg_sent is None:

@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
@@ -15,6 +15,8 @@ nonebot_run_time: datetime = datetime.now().astimezone()
 bot_connect_time: dict[str, datetime] = {}
 recv_num: dict[str, int] = {}
 send_num: dict[str, int] = {}
+MessageCountProvider = Callable[[BaseBot], Awaitable[tuple[int | None, int | None]]]
+message_count_provider: MessageCountProvider | None = None
 
 bot_info_cache: dict[str, User] = {}
 bot_avatar_cache: dict[str, bytes | None] = {}
@@ -46,6 +48,16 @@ SEND_APIS: dict[str, list[str] | Callable[[str], bool]] = {
     "Telegram": lambda x: x.startswith("send_"),
     "大别野": ["send_message"],
 }
+
+
+def register_message_count_provider(provider: MessageCountProvider | None) -> None:
+    """Register an optional external source for received/sent message totals."""
+    global message_count_provider
+    message_count_provider = provider
+
+
+def get_message_count_provider() -> MessageCountProvider | None:
+    return message_count_provider
 
 
 def method_is_send_msg(platform: str, name: str) -> bool:
