@@ -359,6 +359,138 @@ span.label {
   text-align: right;
 }
 
+/* QWeb probe summary */
+
+.qweb-title,
+.qweb-group-head,
+.qweb-storage > div {
+  display: flex;
+  align-items: center;
+}
+
+.qweb-title {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.qweb-title > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.qweb-title b {
+  font-size: 24px;
+}
+
+.qweb-title small,
+.qweb-empty,
+.qweb-group-head > span:last-child,
+.qweb-storage small {
+  color: var(--secondary-text-color);
+  font-size: 13px;
+}
+
+.qweb-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.qweb-group {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--segment-color);
+  border-radius: 6px;
+  background: #fafafa55;
+}
+
+.qweb-group-head {
+  gap: 7px;
+}
+
+.qweb-group-head b {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 9px;
+  border-radius: 50%;
+  background: var(--label-gray-bg-color);
+}
+
+.state-dot.state-online,
+.instance.state-online::before {
+  background: var(--label-green-bg-color);
+}
+
+.state-dot.state-degraded,
+.instance.state-degraded::before {
+  background: var(--label-orange-bg-color);
+}
+
+.state-dot.state-offline,
+.instance.state-offline::before {
+  background: var(--label-red-bg-color);
+}
+
+.qweb-instances {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.instance {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--label-gray-bg-color);
+  font-size: 12px;
+}
+
+.instance::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--segment-color);
+}
+
+.instance small {
+  color: var(--secondary-text-color);
+  font-size: 10px;
+}
+
+.qweb-storage {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px 12px;
+}
+
+.qweb-storage > div {
+  min-width: 0;
+  gap: 6px;
+}
+
+.qweb-storage b {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
 /* Footer */
 
 .footer {

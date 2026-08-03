@@ -134,6 +134,64 @@
 </div>
 {% endmacro %}
 
+{% macro qweb(d) %}
+<div class="card qweb-status splitter">
+  <div class="qweb-title">
+    <div><b>七七服务波测</b><small>QWeb Uptime</small></div>
+    {% if d.qweb_status.available %}
+    <span class="label {{ 'green' if d.qweb_status.online == d.qweb_status.total and d.qweb_status.total else 'orange' }}">
+      {{ d.qweb_status.online }} / {{ d.qweb_status.total }} 在线
+    </span>
+    {% else %}
+    <span class="label red">暂不可用</span>
+    {% endif %}
+  </div>
+  {% if d.qweb_status.available %}
+    {% if d.qweb_status.groups %}
+    <div class="qweb-groups">
+      {% for group in d.qweb_status.groups %}
+      <div class="qweb-group">
+        <div class="qweb-group-head">
+          <span class="state-dot state-{{ group.status }}"></span>
+          <b>{{ group.name }}</b>
+          <span>{{ group.online }} / {{ group.total }}</span>
+        </div>
+        {% if group.instances %}
+        <div class="qweb-instances">
+          {% for instance in group.instances %}
+          <span class="instance state-{{ instance.status }}">
+            {{ instance.name }}{% if instance.latency_ms != None %}<small>{{ instance.latency_ms }}ms</small>{% endif %}
+          </span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="qweb-empty">尚未公开波测服务</div>
+    {% endif %}
+    {% if d.qweb_status.storages %}
+    <div class="qweb-storage">
+      {% for storage in d.qweb_status.storages %}
+      <div>
+        <span class="state-dot {{ 'state-online' if storage.available else 'state-offline' }}"></span>
+        <b>{{ storage.name }}</b>
+        {% if storage.available and storage.percent != None %}
+        <small>{{ '{0:.1f}%'.format(storage.percent) }}</small>
+        {% else %}
+        <small>{{ storage.error or '挂载不可见' }}</small>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% else %}
+  <div class="qweb-empty">QWeb 波测暂不可用 · {{ d.qweb_status.error }}</div>
+  {% endif %}
+</div>
+{% endmacro %}
+
 {% macro footer(d) %}
 <div class="footer">
   NoneBot {{ d.nonebot_version }} × PicStatus {{ d.ps_version }} | {{ d.time }}<br />

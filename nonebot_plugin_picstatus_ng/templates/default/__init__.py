@@ -56,6 +56,7 @@ COMPONENT_COLLECTORS = {
     "disk": {"disk_usage", "disk_io"},
     "network": {"network_io", "network_connection"},
     "process": {"process_status"},
+    "qweb": {"qweb_status"},
     "footer": {
         "nonebot_version",
         "ps_version",
@@ -85,6 +86,7 @@ class TemplateConfig(BaseModel):
         "disk",
         "network",
         "process",
+        "qweb",
         "footer",
     ]
     ps_default_additional_css: list[str] = []

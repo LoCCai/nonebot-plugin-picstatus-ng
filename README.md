@@ -438,3 +438,16 @@ Telegram：[@lgc2333](https://t.me/lgc2333)
 - 其他小优化/更改
 
 </details>
+# QWeb 波测状态
+
+本分支可将 QWeb 的公开波测分组和 SMB 存储状态加入默认状态图。配置 QWeb
+公开接口即可启用，接口不可用时只显示降级提示，不影响本机状态信息渲染。
+
+```dotenv
+PS_QWEB_STATUS_URL=http://127.0.0.1:8082/qweb/api/v1/public/status
+PS_QWEB_STATUS_TIMEOUT=5
+```
+
+如接口经过需要 Bearer Token 的反向代理，可额外设置
+`PS_QWEB_STATUS_TOKEN`。状态卡只读取公开名称、状态、延迟和存储容量，不展示
+容器标识、镜像、内部地址或探测端点。

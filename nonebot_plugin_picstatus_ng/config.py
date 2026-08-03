@@ -6,7 +6,7 @@ from cookit.nonebot.localstore import ensure_localstore_path_config
 from nonebot import get_plugin_config, logger
 from nonebot.compat import type_validate_python
 from nonebot_plugin_localstore import get_plugin_cache_dir
-from pydantic import AnyHttpUrl, BaseModel, Field
+from pydantic import AnyHttpUrl, BaseModel, Field, SecretStr
 
 try:
     ensure_localstore_path_config()
@@ -55,6 +55,9 @@ class ConfigModel(BaseModel):
     ps_need_at: bool = False
     ps_reply_target: bool = True
     ps_req_timeout: int | None = 10
+    ps_qweb_status_url: AnyHttpUrl | None = None
+    ps_qweb_status_token: SecretStr | None = None
+    ps_qweb_status_timeout: float = Field(default=5.0, gt=0, le=30)
     # endregion
 
     # region style

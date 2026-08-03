@@ -1,4 +1,4 @@
-{% from 'macros.html.jinja' import header, cpu_mem, disk, network, process, footer %}
+{% from 'macros.html.jinja' import header, cpu_mem, disk, network, process, qweb, footer %}
 
 <!DOCTYPE html>
 <html lang="en">
@@ -26,6 +26,8 @@
         {{ network(d) }}
         {% elif name == "process" %}
         {{ process(d) }}
+        {% elif name == "qweb" %}
+        {{ qweb(d) }}
         {% elif name == "footer" %}
         {{ footer(d) }}
         {% endif %}
