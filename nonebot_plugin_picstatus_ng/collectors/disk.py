@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import dataclass
 from typing import TypeAlias
 
@@ -69,7 +70,12 @@ async def get_disk_usage() -> list[DiskUsageType]:
             total=usage.total,
         )
 
-    usage = [x for x in map(get_one, psutil.disk_partitions()) if x]
+    def collect() -> list[DiskUsageType]:
+        # disk_usage may touch a remote SMB/CIFS mount and must not run on the
+        # NoneBot event-loop thread.
+        return [x for x in map(get_one, psutil.disk_partitions()) if x]
+
+    usage = await asyncio.to_thread(collect)
     if config.ps_sort_parts:
         usage.sort(
             key=lambda x: x.percent if isinstance(x, DiskUsageNormal) else -1,
@@ -113,7 +119,7 @@ class BaseDiskIOCollector(
         return res
 
     async def _get_obj(self) -> dict[str, sdiskio]:
-        return psutil.disk_io_counters(perdisk=True)
+        return await asyncio.to_thread(psutil.disk_io_counters, perdisk=True)
 
 
 @collector("disk_io")

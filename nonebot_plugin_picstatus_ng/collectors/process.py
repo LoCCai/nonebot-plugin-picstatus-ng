@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
 
@@ -20,7 +21,7 @@ async def get_process_status() -> list[ProcessStatus]:
     if not config.ps_proc_len:
         return []
 
-    async def parse_one(proc: psutil.Process) -> ProcessStatus | None:
+    def parse_one(proc: psutil.Process) -> ProcessStatus | None:
         name = proc.name()
         if match_list_regexp(config.ps_ignore_procs, name):
             # logger.info(f"进程 {name} 匹配 {regex.re.pattern}，忽略")
@@ -45,16 +46,35 @@ async def get_process_status() -> list[ProcessStatus]:
         # if sort_by == "cpu":
         return x.cpu
 
+    def collect() -> list[ProcessStatus | None | Exception]:
+        # psutil process access is synchronous. Running the whole enumeration
+        # in a worker also prevents a slow or vanishing process from stalling
+        # NoneBot's event loop.
+        return [
+            result
+            for proc in psutil.process_iter()
+            for result in [
+                _parse_process_safely(parse_one, proc),
+            ]
+        ]
+
     proc_list = cast(
         "list[ProcessStatus | None | Exception]",
-        await asyncio.gather(
-            *(parse_one(proc) for proc in psutil.process_iter()),
-            return_exceptions=True,
-        ),
+        await asyncio.to_thread(collect),
     )
     proc_list = [x for x in proc_list if x and (not isinstance(x, Exception))]
     proc_list.sort(key=sorter, reverse=True)
     return proc_list[: config.ps_proc_len]
+
+
+def _parse_process_safely(
+    parser: Callable[[psutil.Process], ProcessStatus | None],
+    proc: psutil.Process,
+) -> ProcessStatus | None | Exception:
+    try:
+        return parser(proc)
+    except Exception as exc:
+        return exc
 
 
 normal_collector("process_status")(get_process_status)

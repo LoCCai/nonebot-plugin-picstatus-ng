@@ -219,7 +219,16 @@ async def setup_periodic_collectors_update_job():
         return
     logger.debug("Setting up periodic collectors")
 
-    @scheduler.scheduled_job("interval", seconds=config.ps_collect_interval)
+    @scheduler.scheduled_job(
+        "interval",
+        seconds=config.ps_collect_interval,
+        # A collector can briefly wait on a mounted filesystem. Coalesce a
+        # delayed run instead of replaying stale samples, and never overlap
+        # two collection passes.
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=max(5, config.ps_collect_interval * 2),
+    )
     async def _do():
         await asyncio.gather(*(x.collect() for x in collectors))
 
