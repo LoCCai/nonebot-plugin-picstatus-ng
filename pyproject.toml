@@ -27,7 +27,7 @@ readme = "README.md"
 license = { text = "MIT" }
 
 [project.urls]
-homepage = "https://github.com/wyf9/nonebot-plugin-picstatus-ng"
+homepage = "https://github.com/LoCCai/nonebot-plugin-picstatus-ng"
 
 [build-system]
 requires = ["hatchling"]

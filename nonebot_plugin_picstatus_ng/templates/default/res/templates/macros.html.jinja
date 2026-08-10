@@ -1,200 +1,218 @@
-{% macro donut_chart(percent, title, caption) %}
-<div class="donut-chart">
-  <div class="chart-wrapper">
-    <svg class="chart" style="{% if percent != None %}--percent: {{ percent / 100 }}{% endif %}">
-      <circle class="empty" cx="50%" cy="50%" r="67.5px" />
-      {% if percent != None %}
-      <circle class="slice {{ percent | percent_to_color }}" cx="50%" cy="50%" r="67.5px" />
-      {% endif %}
-    </svg>
-    <div class="shadow"></div>
-    <div class="label">
-      {%- if percent == None %}未部署
-      {%- else %}{{ '{0:.0f}%'.format(percent) }}{% endif -%}
-    </div>
-  </div>
-  <div class="title">{{ title }}</div>
-  <div class="desc">{{ caption | br }}</div>
-</div>
-{% endmacro %}
+{% macro state_dot(status) -%}<i class="state-dot state-{{ status or 'unknown' }}"></i>{%- endmacro %}
 
-{% macro header(d) %}
-<div class="card header splitter">
-  {% for info in d.bots %}
-  <div class="account">
-    <img class="avatar" data-src="/api/bot_avatar/{{ info.self_id }}" />
-    <div class="description">
-      <div class="nickname">{{ info.nick }}</div>
-      <div class="status label-container">
-        <span class="label purple">{{ info.adapter }}</span>
-        <span class="label green">Bot已连接 {{ info.bot_connected }}</span>
-        <span class="label blue">收 {{ info.msg_rec }}</span>
-        <span class="label orange">发 {{ info.msg_sent }}</span>
-      </div>
-    </div>
-  </div>
-  {% endfor %}
-  <div class="extra label-container">
-    <span class="label gray">NoneBot运行 {{ d.nonebot_run_time }}</span>
-    <span class="label gray">系统运行 {{ d.system_run_time }}</span>
-  </div>
-</div>
-{% endmacro %}
+{% macro state_text(status) -%}
+{{ {'online':'在线','degraded':'部分降级','offline':'离线','unknown':'等待探测'}.get(status, '等待探测') }}
+{%- endmacro %}
 
-{% macro cpu_mem(d) %}
-{% if d.cpu_count %}{% set count = d.cpu_count %}{% else %}{% set count = '??' %}{% endif %}
-{% if d.cpu_count_logical %}{% set logical = d.cpu_count_logical %}{% else %}{% set logical = '??' %}{% endif %}
-{% set freq = d.cpu_freq | format_cpu_freq %}
-{% set ram_used = d.memory_stat.used | auto_convert_unit %}
-{% set ram_total = d.memory_stat.total | auto_convert_unit %}
-{% set swap_used = d.swap_stat.used | auto_convert_unit %}
-{% set swap_total = d.swap_stat.total | auto_convert_unit %}
-<div class="card cpu-mem-usage donut-chart-line">
-  {{ donut_chart(d.cpu_percent, "CPU", "{}核 {}线程 {}\n{}".format(count, logical, freq, d.cpu_brand)) }}
-  {{ donut_chart(d.memory_stat.percent, "RAM", "{} / {}").format(ram_used, ram_total) }}
-  {{ donut_chart(d.swap_stat.percent, "SWAP", "{} / {}").format(swap_used, swap_total) }}
-</div>
-{% endmacro %}
+{% macro kind_text(kind) -%}
+{{ {
+  'system':'系统','network':'网络','router':'路由器','gateway':'网关','hypervisor':'虚拟化',
+  'host':'主机','nas':'网络存储','tunnel':'隧道','napcat':'QQ 网关','qq-session':'QQ 会话',
+  'nonebot':'NoneBot','astrbot':'AstrBot','service':'服务','container':'容器','http':'HTTP 服务'
+}.get(kind, kind or '服务') }}
+{%- endmacro %}
 
-{% macro disk(d) %}
-<div class="card disk-info splitter">
-  <div class="list-grid disk-usage">
-    {% for it in d.disk_usage %}
-    <div>{{ it.name }}</div>
-    <div class="progress-bar">
-      <div class="background"></div>
-      {% if it.exception %}
-      <div class="label">{{ it.exception }}</div>
-      {% else %}
-      <div class="progress {{ it.percent | percent_to_color }}" style="width: {{ it.percent }}%"></div>
-      <div class="label">{{ it.used | auto_convert_unit }} / {{ it.total | auto_convert_unit }}</div>
-      {% endif %}
-    </div>
-    <div class="align-right">
-      {%- if it.percent %}{{ '{0:.1f}%'.format(it.percent) }}
-      {%- else %}??.?%{% endif -%}
+{% macro time_text(value) -%}
+{% if value %}{{ (value|string)|replace('T', ' ')|replace('+00:00', ' UTC') }}{% else %}尚未上报{% endif %}
+{%- endmacro %}
+
+{% macro topbar(d, title, eyebrow='QIQI RUNTIME', subtitle='统一运行状态') %}
+<header class="dashboard-topbar">
+  <div class="brand-mark">Q</div>
+  <div class="topbar-copy">
+    <span>{{ eyebrow }}</span>
+    <h1>{{ title }}</h1>
+    <p>{{ subtitle }}</p>
+  </div>
+  <div class="topbar-bots">
+    {% for info in d.bots or [] %}
+    <div class="bot-pill">
+      <img data-src="/api/bot_avatar/{{ info.self_id }}" />
+      <div><b>{{ info.nick }}</b><small>{{ info.adapter }} · {{ info.bot_connected }}</small></div>
     </div>
     {% endfor %}
   </div>
-
-  {% if d.disk_io -%}
-  <div class="list-grid disk-io">
-    {% for it in d.disk_io %}
-    <div>{{ it.name }}</div>
-    <div>读</div>
-    <div class="align-right">{{ it.read | auto_convert_unit(suffix='/s') }}</div>
-    <div>|</div>
-    <div>写</div>
-    <div class="align-right">{{ it.write | auto_convert_unit(suffix='/s') }}</div>
-    {% endfor %}
-  </div>
-  {%- endif %}
-</div>
+</header>
 {% endmacro %}
 
-{% macro network(d) %}
-<div class="card network-info splitter">
-  <div class="list-grid network-io">
-    {% for it in d.network_io %}
-    <div>{{ it.name }}</div>
-    <div>↑</div>
-    <div class="align-right">{{ it.sent | auto_convert_unit(suffix='/s') }}</div>
-    <div>|</div>
-    <div>↓</div>
-    <div class="align-right">{{ it.recv | auto_convert_unit(suffix='/s') }}</div>
-    {% endfor %}
-  </div>
-  <div class="list-grid network-connection-test">
-    {% for it in d.network_connection %}
-    <div>{{ it.name }}</div>
-    {% if it.error %}
-    <div class="error">{{ it.error }}</div>
-    {% else %}
-    <div>{{ it.status }} {{ it.reason }}</div>
-    <div>|</div>
-    <div>{{ '{0:.2f}ms'.format(it.delay) }}</div>
-    {% endif %}
-    {% endfor %}
-  </div>
-</div>
+{% macro local_metrics(d) %}
+<section class="metric-strip">
+  <article><span>FRAMEWORK</span><b>NoneBot {{ d.nonebot_version }}</b><small>Bot {{ d.nonebot_run_time }} · 系统 {{ d.system_run_time }}</small></article>
+  <article><span>MESSAGES IN</span><b>{{ (d.bots or [])|map(attribute='msg_rec')|join(' / ') or '未知' }}</b><small>累计接收</small></article>
+  <article><span>MESSAGES OUT</span><b>{{ (d.bots or [])|map(attribute='msg_sent')|join(' / ') or '未知' }}</b><small>累计发送</small></article>
+  <article class="tone-cpu"><span>CPU</span><b>{% if d.cpu_percent != None %}{{ '{0:.1f}%'.format(d.cpu_percent) }}{% else %}未知{% endif %}</b><small>{{ d.cpu_brand or '处理器' }}</small></article>
+  <article class="tone-memory"><span>MEMORY</span><b>{% if d.memory_stat %}{{ '{0:.1f}%'.format(d.memory_stat.percent) }}{% else %}未知{% endif %}</b><small>{% if d.memory_stat %}{{ d.memory_stat.used|auto_convert_unit }} / {{ d.memory_stat.total|auto_convert_unit }}{% endif %}</small></article>
+</section>
 {% endmacro %}
 
-{% macro process(d) %}
-<div class="card process-info splitter">
-  <div class="list-grid process-usage">
-    {% for it in d.process_status %}
-    <div>{{ it.name }}</div>
-    <div>CPU</div>
-    <div class="align-right">{{ '{0:.1f}%'.format(it.cpu) }}</div>
-    <div>|</div>
-    <div>MEM</div>
-    <div class="align-right">{{ it.mem | auto_convert_unit }}</div>
-    {% endfor %}
+{% macro graph_summary(graph) %}
+<section class="runtime-summary state-border-{{ graph.summary.status }}">
+  <div><span>UNIFIED RUNTIME</span><h2>七七服务拓扑</h2><p>QWeb 持久化探针与运行节点</p></div>
+  <div class="summary-values">
+    <article><b>{{ graph.summary.online }}</b><small>在线</small></article>
+    <article><b>{{ graph.summary.degraded }}</b><small>降级</small></article>
+    <article><b>{{ graph.summary.offline }}</b><small>离线</small></article>
+    <article><b>{{ graph.summary.unknown }}</b><small>未知</small></article>
+    <article><b>{{ graph.summary.open_incidents }}</b><small>事故</small></article>
   </div>
-</div>
+</section>
 {% endmacro %}
 
-{% macro qweb(d) %}
-<div class="card qweb-status splitter">
-  <div class="qweb-title">
-    <div><b>七七服务波测</b><small>QWeb Uptime</small></div>
-    {% if d.qweb_status.available %}
-    <span class="label {{ 'green' if d.qweb_status.online == d.qweb_status.total and d.qweb_status.total else 'orange' }}">
-      {{ d.qweb_status.online }} / {{ d.qweb_status.total }} 在线
-    </span>
-    {% else %}
-    <span class="label red">暂不可用</span>
-    {% endif %}
-  </div>
-  {% if d.qweb_status.available %}
-    {% if d.qweb_status.groups %}
-    <div class="qweb-groups">
-      {% for group in d.qweb_status.groups %}
-      <div class="qweb-group">
-        <div class="qweb-group-head">
-          <span class="state-dot state-{{ group.status }}"></span>
-          <b>{{ group.name }}</b>
-          <span>{{ group.online }} / {{ group.total }}</span>
-        </div>
-        {% if group.instances %}
-        <div class="qweb-instances">
-          {% for instance in group.instances %}
-          <span class="instance state-{{ instance.status }}">
-            {{ instance.name }}{% if instance.latency_ms != None %}<small>{{ instance.latency_ms }}ms</small>{% endif %}
-          </span>
-          {% endfor %}
-        </div>
-        {% endif %}
-      </div>
-      {% endfor %}
+{% macro node_card(node, compact=false) %}
+{% set probes = node.probes or [] %}
+{% set evidence = namespace(abnormal=0, latency=None, latest=None) %}
+{% for probe in probes %}
+  {% if probe.status in ['offline','degraded'] %}{% set evidence.abnormal = evidence.abnormal + 1 %}{% endif %}
+  {% if evidence.latency == None and probe.latency_ms != None %}{% set evidence.latency = probe.latency_ms %}{% endif %}
+  {% if evidence.latest == None and probe.last_sample_at %}{% set evidence.latest = probe.last_sample_at %}{% endif %}
+{% endfor %}
+<article class="runtime-node state-border-{{ node.status }}{% if compact %} compact{% endif %}" data-node-id="{{ node.id }}">
+  <div class="node-kind"><span>{{ kind_text(node.kind) }}</span>{{ state_dot(node.status) }}</div>
+  <h3>{{ node.name }}</h3>
+  <p>{{ node.description or node.platform or ('{} 项观测'.format(probes|length) if probes else '结构节点') }}</p>
+  <footer>
+    <span>{% if evidence.abnormal %}{{ evidence.abnormal }} 项异常 / {{ probes|length }}{% elif probes %}{{ probes|length }} 项观测正常{% else %}等待观测证据{% endif %}</span>
+    <small>{% if evidence.latency != None %}{{ evidence.latency }} ms{% elif evidence.latest %}{{ time_text(evidence.latest) }}{% else %}—{% endif %}</small>
+  </footer>
+</article>
+{% endmacro %}
+
+{% macro graph_groups(graph, topology=false) %}
+<section class="{% if topology %}topology-groups{% else %}node-groups{% endif %}">
+  {% for group in graph.groups %}
+  {% set rows = graph.nodes|selectattr('group_id', 'equalto', group.id)|list %}
+  {% if rows %}
+  <section class="node-group" data-group-id="{{ group.id }}">
+    <header><div><span>GROUP {{ '%02d'|format(loop.index) }}</span><h2>{{ group.name }}</h2></div><b>{{ rows|selectattr('status', 'in', ['online','degraded'])|list|length }} / {{ rows|length }}</b></header>
+    <div class="node-grid">
+      {% for node in rows %}{{ node_card(node, topology) }}{% endfor %}
     </div>
-    {% else %}
-    <div class="qweb-empty">尚未公开波测服务</div>
-    {% endif %}
-    {% if d.qweb_status.storages %}
-    <div class="qweb-storage">
-      {% for storage in d.qweb_status.storages %}
-      <div>
-        <span class="state-dot {{ 'state-online' if storage.available else 'state-offline' }}"></span>
-        <b>{{ storage.name }}</b>
-        {% if storage.available and storage.percent != None %}
-        <small>{{ '{0:.1f}%'.format(storage.percent) }}</small>
-        {% else %}
-        <small>{{ storage.error or '挂载不可见' }}</small>
-        {% endif %}
-      </div>
-      {% endfor %}
-    </div>
-    {% endif %}
-  {% else %}
-  <div class="qweb-empty">QWeb 波测暂不可用 · {{ d.qweb_status.error }}</div>
+  </section>
   {% endif %}
-</div>
+  {% endfor %}
+</section>
 {% endmacro %}
 
-{% macro footer(d) %}
-<div class="footer">
-  NoneBot {{ d.nonebot_version }} × PicStatus {{ d.ps_version }} | {{ d.time }}<br />
-  {{ d.python_version }} | {{ d.system_name }}
-</div>
+{% macro meta_footer(d, view) %}
+<footer class="dashboard-footer">
+  <span>NoneBot {{ d.nonebot_version }} × PicStatus {{ d.ps_version }} · {{ d.python_version }}</span>
+  <span class="source-badge {{ view.meta.freshness or 'live' }}">
+    {{ {'live':'实时数据','cache':'缓存数据','stale':'过期降级数据'}.get(view.meta.freshness, view.meta.source) }} · {{ time_text(view.meta.fetched_at) }}
+  </span>
+</footer>
+{% endmacro %}
+
+{% macro freshness_banner(view) %}
+{% if view.meta.freshness == 'cache' %}
+<aside class="freshness-banner cache"><b>短时缓存</b><span>本卡复用了刚刚取得的 QWeb 数据，采集时间为 {{ time_text(view.meta.fetched_at) }}。</span></aside>
+{% elif view.meta.freshness == 'stale' %}
+<aside class="freshness-banner stale"><b>过期降级数据</b><span>QWeb 当前不可达；以下内容来自最后一次成功响应（{{ time_text(view.meta.fetched_at) }}），不能代表节点仍在线。</span></aside>
+{% endif %}
+{% endmacro %}
+
+{% macro unavailable(message) %}
+<section class="unavailable-card"><span>QWEB UNAVAILABLE</span><h2>统一运行数据暂不可用</h2><p>{{ message }}</p><small>本机状态仍然可以正常采集与渲染。</small></section>
+{% endmacro %}
+
+{% macro overview(d, view) %}
+{{ topbar(d, '统一运行总览', subtitle='主框架、本机核心指标与 QWeb 紧凑节点') }}
+{{ freshness_banner(view) }}
+{{ local_metrics(d) }}
+{% if view.graph %}
+  {{ graph_summary(view.graph) }}
+  {{ graph_groups(view.graph) }}
+{% elif view.legacy %}
+  <section class="legacy-card"><header><span>QWEB LEGACY</span><h2>兼容波测摘要</h2></header>
+    <div class="legacy-groups">{% for group in view.legacy.groups %}<article><b>{{ group.name }}</b><strong>{{ group.online }} / {{ group.total }}</strong><p>{% for item in group.instances %}<span class="state-{{ item.status }}">{{ item.name }}</span>{% endfor %}</p></article>{% endfor %}</div>
+  </section>
+{% endif %}
+{{ meta_footer(d, view) }}
+{% endmacro %}
+
+{% macro local_dashboard(d, view=None) %}
+{{ topbar(d, '本机运行状态', eyebrow='PICSTATUS LOCAL', subtitle='NoneBot 与当前设备实时指标') }}
+{% if view and view.error %}{{ unavailable(view.error) }}{% endif %}
+{{ local_metrics(d) }}
+<section class="resource-row">
+  <article class="resource-card"><header><span>CPU</span><b>{% if d.cpu_percent != None %}{{ '{0:.1f}%'.format(d.cpu_percent) }}{% else %}未知{% endif %}</b></header><p>{{ d.cpu_count or '?' }} 核 · {{ d.cpu_count_logical or '?' }} 线程 · {{ d.cpu_freq|format_cpu_freq }}</p></article>
+  <article class="resource-card"><header><span>RAM</span><b>{{ '{0:.1f}%'.format(d.memory_stat.percent) if d.memory_stat else '未知' }}</b></header><p>{% if d.memory_stat %}{{ d.memory_stat.used|auto_convert_unit }} / {{ d.memory_stat.total|auto_convert_unit }}{% endif %}</p></article>
+  <article class="resource-card"><header><span>SWAP</span><b>{{ '{0:.1f}%'.format(d.swap_stat.percent) if d.swap_stat else '未部署' }}</b></header><p>{% if d.swap_stat %}{{ d.swap_stat.used|auto_convert_unit }} / {{ d.swap_stat.total|auto_convert_unit }}{% endif %}</p></article>
+</section>
+<section class="detail-grid">
+  <article class="detail-card"><header><span>STORAGE</span><h2>磁盘、挂载与吞吐</h2></header>{% for item in d.disk_usage or [] %}<div class="progress-row"><b>{{ item.name }}</b>{% if item.exception %}<span>{{ item.exception }}</span>{% else %}<div><i style="width:{{ item.percent }}%"></i></div><span>{{ item.used|auto_convert_unit }} / {{ item.total|auto_convert_unit }} · {{ '{0:.1f}%'.format(item.percent) }}</span>{% endif %}</div>{% endfor %}{% for item in d.disk_io or [] %}<div class="kv-row"><b>{{ item.name }}</b><span>读 {{ item.read|auto_convert_unit(suffix='/s') }}</span><span>写 {{ item.write|auto_convert_unit(suffix='/s') }}</span></div>{% endfor %}</article>
+  <article class="detail-card"><header><span>NETWORK</span><h2>网络吞吐</h2></header>{% for item in d.network_io or [] %}<div class="kv-row"><b>{{ item.name }}</b><span>↑ {{ item.sent|auto_convert_unit(suffix='/s') }}</span><span>↓ {{ item.recv|auto_convert_unit(suffix='/s') }}</span></div>{% endfor %}</article>
+  <article class="detail-card"><header><span>PROCESS</span><h2>主要进程</h2></header>{% for item in d.process_status or [] %}<div class="kv-row"><b>{{ item.name }}</b><span>CPU {{ '{0:.1f}%'.format(item.cpu) }}</span><span>MEM {{ item.mem|auto_convert_unit }}</span></div>{% endfor %}</article>
+  <article class="detail-card"><header><span>PROBES</span><h2>网络拨测</h2></header>{% for item in d.network_connection or [] %}<div class="kv-row"><b>{{ item.name }}</b>{% if item.error %}<span class="danger">{{ item.error }}</span>{% else %}<span>{{ item.status }} {{ item.reason }}</span><span>{{ '{0:.2f} ms'.format(item.delay) }}</span>{% endif %}</div>{% endfor %}</article>
+</section>
+<footer class="dashboard-footer"><span>NoneBot {{ d.nonebot_version }} × PicStatus {{ d.ps_version }}</span><span>{{ d.time }} · {{ d.system_name }}</span></footer>
+{% endmacro %}
+
+{% macro topology(d, view) %}
+{{ topbar(d, '服务拓扑', eyebrow='QWEB TOPOLOGY', subtitle=('全量节点与链路' if view.scope == 'all' else (view.graph.selected_group.name if view.graph.selected_group else '主要节点与链路'))) }}
+{{ freshness_banner(view) }}
+{{ graph_summary(view.graph) }}
+<section id="topology-canvas" class="topology-canvas"><svg class="topology-edges" aria-hidden="true"></svg>{{ graph_groups(view.graph, true) }}</section>
+{{ meta_footer(d, view) }}
+{% endmacro %}
+
+{% macro probe_card(probe) %}
+<article class="probe-card state-border-{{ probe.status }}"><header>{{ state_dot(probe.status) }}<div><b>{{ probe.name }}</b><small>{{ probe.type }} · {{ probe.role }} · {{ probe.observer_role }}</small></div><strong>{{ probe.latency_ms|string + ' ms' if probe.latency_ms != None else state_text(probe.status) }}</strong></header><p>{{ probe.message or '暂无补充信息' }}</p></article>
+{% endmacro %}
+
+{% macro owner(d, view) %}
+{% set detail = view.detail %}
+{{ topbar(d, detail.name or detail.relation, eyebrow=('NODE DETAIL' if view.owner_type == 'node' else 'EDGE DETAIL'), subtitle=(kind_text(detail.kind) if view.owner_type == 'node' else detail.relation)) }}
+{{ freshness_banner(view) }}
+<section class="owner-hero state-border-{{ detail.status }}"><div><span>{{ state_text(detail.status) }}</span><h2>{{ detail.description or detail.platform or '统一运行对象' }}</h2><p>{{ view.range }} 持久化探针历史 · {{ view.history.probes|length }} 个历史探针</p></div><div class="owner-id">{{ detail.id }}</div></section>
+{% if not view.history_only %}
+<section class="section-block"><header><span>LIVE EVIDENCE</span><h2>当前探针</h2></header><div class="probe-grid">{% for probe in ((detail.probes or []) + (detail.related_probes or []))[:12] %}{{ probe_card(probe) }}{% else %}<p class="empty">当前对象没有公开探针。</p>{% endfor %}</div></section>
+{% if view.owner_type == 'edge' %}<section class="section-block"><header><span>LINK RELATION</span><h2>链路两端</h2></header><div class="relation-list"><article>{{ state_dot(detail.status) }}<b>{{ view.node_names.get(detail.source, detail.source) }} → {{ view.node_names.get(detail.target, detail.target) }}</b><span>{{ detail.relation }} · {{ '双向' if detail.bidirectional else '单向' }}</span><small>{{ detail.latency_ms|string + ' ms' if detail.latency_ms != None else state_text(detail.status) }}</small></article></div></section>{% endif %}
+{% if detail.related_edges %}<section class="section-block"><header><span>RELATIONS</span><h2>关联链路</h2></header><div class="relation-list">{% for edge in detail.related_edges[:12] %}<article>{{ state_dot(edge.status) }}<b>{{ view.node_names.get(edge.source, edge.source) }} → {{ view.node_names.get(edge.target, edge.target) }}</b><span>{{ edge.relation }}</span><small>{{ edge.latency_ms|string + ' ms' if edge.latency_ms != None else state_text(edge.status) }}</small></article>{% endfor %}</div></section>{% endif %}
+{% endif %}
+<section class="section-block history-block"><header><span>PERSISTED HISTORY</span><h2>{{ view.range }} 心跳、逻辑状态与延迟</h2></header><div class="chart-shell" data-chart="owner"><svg></svg></div><div class="history-legend" data-chart-legend="owner"></div></section>
+{% if view.history.daily_summaries %}<section class="daily-grid">{% for item in view.history.daily_summaries[-8:] %}<article><span>{{ item.day }}</span><b>{{ '{0:.2f}%'.format(item.uptime_percent) if item.uptime_percent != None else '—' }}</b><small>P95 {{ item.latency_p95_ms|string + ' ms' if item.latency_p95_ms != None else '—' }} · {{ item.incident_count }} 次事故</small></article>{% endfor %}</section>{% endif %}
+{% if view.incidents %}<section class="section-block"><header><span>INCIDENTS</span><h2>最近事故</h2></header><div class="incident-list">{% for item in view.incidents %}<article>{{ state_dot('offline' if item.severity == 'offline' else 'degraded') }}<div><b>{{ item.message or item.severity or '运行状态变化' }}</b><small>{{ time_text(item.started_at) }}{% if item.ended_at %} → {{ time_text(item.ended_at) }}{% endif %}</small></div></article>{% endfor %}</div></section>{% endif %}
+{{ meta_footer(d, view) }}
+{% endmacro %}
+
+{% macro resource(d, view) %}
+{{ topbar(d, view.host.name, eyebrow='RESOURCE HISTORY', subtitle=view.range + ' 系统资源与吞吐历史') }}
+{{ freshness_banner(view) }}
+{% set system = view.system %}
+<section class="resource-row">
+  <article class="resource-card"><header><span>CPU</span><b>{{ '{0:.1f}%'.format(system.cpu_percent) if system.cpu_percent != None else '—' }}</b></header><p>{{ system.cpu_brand or system.system_name }}</p></article>
+  <article class="resource-card"><header><span>MEMORY</span><b>{{ '{0:.1f}%'.format(system.memory.percent) if system.memory.percent != None else '—' }}</b></header><p>{% if system.memory.total %}{{ system.memory.used|auto_convert_unit }} / {{ system.memory.total|auto_convert_unit }}{% endif %}</p></article>
+  <article class="resource-card"><header><span>UPTIME</span><b>{{ (system.system_uptime_seconds/3600)|round(1)|string + ' h' if system.system_uptime_seconds else '—' }}</b></header><p>{{ system.kernel_version or '系统运行时间' }}</p></article>
+</section>
+<section class="metric-strip four">
+  <article><span>NETWORK IN</span><b>{{ (system.network_io|sum(attribute='recv'))|auto_convert_unit(suffix='/s') }}</b><small>当前汇总接收</small></article>
+  <article><span>NETWORK OUT</span><b>{{ (system.network_io|sum(attribute='sent'))|auto_convert_unit(suffix='/s') }}</b><small>当前汇总发送</small></article>
+  <article><span>DISK READ</span><b>{{ ((system.disk_read_bps if system.disk_read_bps != None else system.disk_io|sum(attribute='read')) or 0)|auto_convert_unit(suffix='/s') }}</b><small>当前汇总读取</small></article>
+  <article><span>DISK WRITE</span><b>{{ ((system.disk_write_bps if system.disk_write_bps != None else system.disk_io|sum(attribute='write')) or 0)|auto_convert_unit(suffix='/s') }}</b><small>当前汇总写入</small></article>
+</section>
+<section class="chart-grid"><article><header>CPU / MEMORY</header><div class="chart-shell" data-chart="resource-percent"><svg></svg></div><div class="history-legend" data-chart-legend="resource-percent"></div></article><article><header>NETWORK</header><div class="chart-shell" data-chart="resource-network"><svg></svg></div><div class="history-legend" data-chart-legend="resource-network"></div></article><article><header>DISK I/O</header><div class="chart-shell" data-chart="resource-disk"><svg></svg></div><div class="history-legend" data-chart-legend="resource-disk"></div></article></section>
+{% if system.disks %}<section class="section-block"><header><span>STORAGE</span><h2>当前磁盘容量</h2></header><div class="disk-grid">{% for item in system.disks %}<article class="state-border-{{ 'online' if item.available else 'offline' }}"><b>{{ item.name }}</b><span>{{ '{0:.1f}%'.format(item.percent) if item.percent != None else (item.error or '不可用') }}</span>{% if item.total %}<small>{{ item.used|auto_convert_unit }} / {{ item.total|auto_convert_unit }}</small>{% endif %}</article>{% endfor %}</div></section>{% endif %}
+{{ meta_footer(d, view) }}
+{% endmacro %}
+
+{% macro messages(d, view) %}
+{% set data = view.messages %}
+{{ topbar(d, '消息收发历史', eyebrow='MESSAGE COUNTERS', subtitle=view.range + ' QWeb 持久化累计计数') }}
+{{ freshness_banner(view) }}
+<section class="metric-strip five"><article><span>RECEIVED</span><b>{{ '{:,}'.format(data.summary.received) if data.summary.received != None else '—' }}</b><small>累计接收</small></article><article><span>PERIOD IN</span><b>{{ '+{:,}'.format(data.summary.delta_received) if data.summary.delta_received != None else '—' }}</b><small>{{ view.range }} 增量</small></article><article><span>SENT</span><b>{{ '{:,}'.format(data.summary.sent) if data.summary.sent != None else '—' }}</b><small>累计发送</small></article><article><span>PERIOD OUT</span><b>{{ '+{:,}'.format(data.summary.delta_sent) if data.summary.delta_sent != None else '—' }}</b><small>{{ view.range }} 增量</small></article><article><span>RUNTIMES</span><b>{{ data.summary.agents or data.agents|length }}</b><small>上报实例</small></article></section>
+<section class="section-block history-block"><header><span>PERSISTED HISTORY</span><h2>消息累计趋势</h2></header><div class="chart-shell" data-chart="messages"><svg></svg></div><div class="history-legend" data-chart-legend="messages"></div></section>
+<section class="section-block"><header><span>RUNTIMES</span><h2>框架明细</h2></header><div class="message-agents">{% for item in data.agents %}<article><div><span>{{ item.agent_type }}</span><b>{{ item.name }}</b></div><strong>收 {{ '{:,}'.format(item.latest_received or 0) }}</strong><strong>发 {{ '{:,}'.format(item.latest_sent or 0) }}</strong><small>{{ time_text(item.latest_at) }}</small></article>{% else %}<p class="empty">暂无消息计数。</p>{% endfor %}</div></section>
+{{ meta_footer(d, view) }}
+{% endmacro %}
+
+{% macro incidents(d, view) %}
+{{ topbar(d, '运行事故记录', eyebrow='RUNTIME INCIDENTS', subtitle={'open':'进行中','resolved':'已恢复','all':'全部'}.get(view.incident_status, '事故') + ' · 最多显示最近 20 项') }}
+{{ freshness_banner(view) }}
+<section class="incident-board">{% for item in view.incidents %}<article class="state-border-{{ 'offline' if item.severity == 'offline' else 'degraded' }}"><header>{{ state_dot('offline' if item.severity == 'offline' else 'degraded') }}<span>{{ item.severity or item.status }}</span><small>{{ '已恢复' if item.ended_at else '处理中' }}</small></header><h2>{{ item.message or '运行探针状态变化' }}</h2><p>{{ view.node_names.get(item.owner_id, item.owner_id or item.probe_id) }}</p><footer>{{ time_text(item.started_at) }}{% if item.ended_at %}<br>恢复于 {{ time_text(item.ended_at) }}{% endif %}</footer></article>{% else %}<div class="empty-board"><b>当前没有匹配的事故记录</b><span>QWeb 持久化事故表中未返回结果。</span></div>{% endfor %}</section>
+{{ meta_footer(d, view) }}
+{% endmacro %}
+
+{# Compatibility macro retained for extensions/tests written against 2.2.6. #}
+{% macro qweb(d) %}
+<section class="legacy-card"><header><span>QWEB LEGACY</span><h2>七七服务波测</h2></header>{% if d.qweb_status.available %}<div class="legacy-groups">{% for group in d.qweb_status.groups %}<article><b>{{ group.name }}</b><strong>{{ group.online }} / {{ group.total }}</strong></article>{% endfor %}</div>{% else %}<p>QWeb 波测暂不可用 · {{ d.qweb_status.error }}</p>{% endif %}</section>
 {% endmacro %}

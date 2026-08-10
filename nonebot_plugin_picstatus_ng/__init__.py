@@ -1,5 +1,3 @@
-# ruff: noqa: E402
-
 from nonebot import get_driver, require
 from nonebot.plugin import PluginMetadata, inherit_supported_adapters
 
@@ -8,7 +6,8 @@ require("nonebot_plugin_alconna")
 require("nonebot_plugin_uninfo")
 require("nonebot_plugin_localstore")
 
-from . import __main__ as __main__, misc_statistics as misc_statistics
+from . import __main__ as __main__
+from . import misc_statistics as misc_statistics
 from .bg_provider import bg_preloader
 from .collectors import (
     enable_collectors,
@@ -16,9 +15,15 @@ from .collectors import (
     registered_collectors,
 )
 from .config import ConfigModel, config
+from .qweb import qweb_client
 from .templates import load_builtin_templates, loaded_templates
 
 driver = get_driver()
+
+
+@driver.on_shutdown
+async def _close_qweb_client():
+    await qweb_client.close()
 
 
 # lazy load builtin templates and collectors
@@ -45,19 +50,23 @@ async def _():
     bg_preloader.start_preload()
 
 
-usage = f"指令：{' / '.join(config.ps_command)}"
+usage = (
+    f"指令：{' / '.join(config.ps_command)}\n"
+    "默认显示 QWeb 紧凑运行总览；可使用 本机、拓扑、节点、心跳、链路、"
+    "资源、消息、事故、帮助 参数。"
+)
 if config.ps_need_at:
     usage += "\n注意：使用指令时需要@机器人"
 if config.ps_only_su:
     usage += "\n注意：仅SuperUser可以使用此指令"
 
-__version__ = "2.2.6"
+__version__ = "2.3.0"
 __plugin_meta__ = PluginMetadata(
     name="PicStatus-ng",
     description="以图片形式显示当前设备的运行状态",
     usage=usage,
     type="application",
-    homepage="https://github.com/wyf9/nonebot-plugin-picstatus-ng",
+    homepage="https://github.com/LoCCai/nonebot-plugin-picstatus-ng",
     config=ConfigModel,
     supported_adapters=inherit_supported_adapters(
         "nonebot_plugin_alconna",

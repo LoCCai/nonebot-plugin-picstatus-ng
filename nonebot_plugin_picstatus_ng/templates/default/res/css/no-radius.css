@@ -1,5 +1,1 @@
-.card,
-span.label,
-.progress-bar {
-  border-radius: 0;
-}
+* { border-radius: 0!important; }

@@ -7,6 +7,8 @@ from nonebot_plugin_picstatus_ng.collectors.qweb import (
     QWebStatus,
     normalize_qweb_status,
 )
+from nonebot_plugin_picstatus_ng.config import config
+from nonebot_plugin_picstatus_ng.qweb import QWebClient
 from nonebot_plugin_picstatus_ng.templates.default import ENVIRONMENT
 
 
@@ -67,55 +69,60 @@ def test_normalize_qweb_status_rejects_invalid_response():
     assert result.error == "响应格式无效"
 
 
+def test_normalize_qweb_status_tolerates_malformed_nested_snapshot():
+    result = normalize_qweb_status({"groups": [], "snapshot": ["invalid"]})
+
+    assert result.available is True
+    assert result.storages == []
+
+
 def test_qweb_collector_fetches_public_status(monkeypatch):
-    class Response:
-        def raise_for_status(self):
-            return None
+    async def run():
+        async def handler(request: httpx.Request):
+            assert request.url.path.endswith("/qweb/api/v1/public/status")
+            return httpx.Response(
+                200,
+                json={"groups": [], "snapshot": {"system": {"disks": []}}},
+            )
 
-        def json(self):
-            return {"groups": [], "snapshot": {"system": {"disks": []}}}
+        client = QWebClient()
+        client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        monkeypatch.setattr(qweb, "qweb_client", client)
+        monkeypatch.setattr(
+            config,
+            "ps_qweb_status_url",
+            "http://qweb/qweb/api/v1/public/status",
+        )
+        try:
+            return await qweb.qweb_status()
+        finally:
+            await client.close()
 
-    class Client:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def get(self, url):
-            assert url.endswith("/qweb/api/v1/public/status")
-            return Response()
-
-    monkeypatch.setattr(
-        qweb.config, "ps_qweb_status_url", "http://qweb/qweb/api/v1/public/status"
-    )
-    monkeypatch.setattr(qweb.config, "ps_qweb_status_token", None)
-    monkeypatch.setattr(qweb.httpx, "AsyncClient", lambda **_kwargs: Client())
-
-    result = asyncio.run(qweb.qweb_status())
+    result = asyncio.run(run())
 
     assert result.available is True
     assert result.error == ""
 
 
 def test_qweb_collector_degrades_on_timeout(monkeypatch):
-    class Client:
-        async def __aenter__(self):
-            return self
+    async def run():
+        async def handler(request: httpx.Request):
+            raise httpx.ReadTimeout("timeout", request=request)
 
-        async def __aexit__(self, *_args):
-            return None
+        client = QWebClient()
+        client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        monkeypatch.setattr(qweb, "qweb_client", client)
+        monkeypatch.setattr(
+            config,
+            "ps_qweb_status_url",
+            "http://qweb/qweb/api/v1/public/status",
+        )
+        try:
+            return await qweb.qweb_status()
+        finally:
+            await client.close()
 
-        async def get(self, _url):
-            raise httpx.ReadTimeout("timeout")
-
-    monkeypatch.setattr(
-        qweb.config, "ps_qweb_status_url", "http://qweb/qweb/api/v1/public/status"
-    )
-    monkeypatch.setattr(qweb.config, "ps_qweb_status_token", None)
-    monkeypatch.setattr(qweb.httpx, "AsyncClient", lambda **_kwargs: Client())
-
-    result = asyncio.run(qweb.qweb_status())
+    result = asyncio.run(run())
 
     assert result.available is False
     assert result.error == "请求超时"

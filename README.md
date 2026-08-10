@@ -29,7 +29,7 @@ _✨ 运行状态图片版 for NoneBot2 ✨_
   <img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/lgc-NB2Dev/readme/main/template/pyd-v1-or-v2.json" alt="Pydantic Version 1 Or 2" >
 </a>
 <a href="./LICENSE">
-  <img src="https://img.shields.io/github/license/wyf9/nonebot-plugin-picstatus-ng.svg" alt="license">
+  <img src="https://img.shields.io/github/license/LoCCai/nonebot-plugin-picstatus-ng.svg" alt="license">
 </a>
 <!-- <a href="https://pypi.python.org/pypi/nonebot-plugin-picstatus">
   <img src="https://img.shields.io/pypi/v/nonebot-plugin-picstatus.svg" alt="pypi">
@@ -54,13 +54,16 @@ _✨ 运行状态图片版 for NoneBot2 ✨_
 
 由于本项目原作者 lgc2333 存档了项目，而我在安装此插件时遇到了导入错误，故创建本 Fork
 
-不会对项目进行大幅度的修改，仅小功能优化 / Bug 修复
+该 Fork 在保持 NoneBot、外部模板、Collector 与背景图扩展契约的前提下持续维护，并加入
+QWeb 统一运行状态等面向实际部署的功能。
 
 *联系: [Persoanl (Question)](https://wyf9.top/c) / [Team (Chat)](https://wss.moe/c)*
 
 ## 📖 介绍
 
-不多说，直接看图！
+PicStatus-ng 既可以展示当前 NoneBot 和宿主机状态，也可以直接读取 QWeb 已持久化的
+运行拓扑、探针心跳、资源、消息与事故历史。插件不建立自己的数据库；QWeb 未配置或
+不可达时会回退到完整本机卡，并明确区分实时、短时缓存和过期降级数据。
 
 ### 📷️ 效果图
 
@@ -69,6 +72,9 @@ _✨ 运行状态图片版 for NoneBot2 ✨_
 
 ![example](https://raw.githubusercontent.com/lgc-NB2Dev/readme/main/picstatus/example1.jpg)
 ![example](https://raw.githubusercontent.com/lgc-NB2Dev/readme/main/picstatus/example2.jpg)
+
+QWeb 2.3.0 仪表盘预览可在 [`previews/qweb`](./previews/qweb) 查看，包含 34/68 节点、
+节点历史、资源、消息、事故、全 unknown 与超时回退场景。
 
 </details>
 
@@ -145,19 +151,53 @@ plugins = [
 
 ## ⚙️ 配置
 
-### 见 [.env.example](https://github.com/wyf9/nonebot-plugin-picstatus-ng/blob/master/.env.example)
+### 见 [.env.example](https://github.com/LoCCai/nonebot-plugin-picstatus-ng/blob/master/.env.example)
 
 ## 🎨 扩展
 
 想知道如何为插件新增数据源、图片模板与背景图来源的话，请参考下方示例
 
-### 见 [examples/external_example](https://github.com/wyf9/nonebot-plugin-picstatus-ng/blob/master/examples/external_example)
+### 见 [examples/external_example](https://github.com/LoCCai/nonebot-plugin-picstatus-ng/blob/master/examples/external_example)
 
 ## 🎉 使用
 
 使用指令 `运行状态`（或者 `状态` / `zt` / `yxzt` / `status`，可修改）来触发插件功能  
 可以在消息后面跟一张图片或者回复一张图片来自定义背景图，默认为随机背景图  
-更多自定义项参见 [配置](https://github.com/wyf9/nonebot-plugin-picstatus-ng/blob/master/.env.example)
+更多自定义项参见 [配置](https://github.com/LoCCai/nonebot-plugin-picstatus-ng/blob/master/.env.example)
+
+### QWeb 统一状态参数
+
+默认历史范围为 `24h`，还支持 `7d`、`30d` 与 `90d`。节点、宿主和分组先按 ID/名称
+精确匹配，再尝试唯一子串；存在歧义时会返回最多 8 个候选，不会猜测目标。
+
+```text
+状态 / 状态 总览
+状态 本机
+状态 拓扑 [全部|分组名]
+状态 节点 <名称或 ID> [24h|7d|30d|90d]
+状态 心跳|历史 <名称或 ID> [范围]
+状态 链路 <源节点> -> <目标节点> [范围]
+状态 资源 [宿主名] [范围]
+状态 消息 [范围]
+状态 事故 [进行中|已恢复|全部]
+状态 帮助
+```
+
+QWeb 对接优先配置 `PS_QWEB_API_URL=https://.../qweb/api/v1`。旧的
+`PS_QWEB_STATUS_URL=.../public/status` 仍可使用，并会自动推导 API 根路径。客户端只读取
+公开接口，遵守 QWeb `display_policy`，且不会渲染内部端点、地址、Dashboard URL、容器
+标识或敏感 metadata。QWeb 请求默认忽略进程代理；如确有需要请单独设置
+`PS_QWEB_PROXY`。
+
+### 从 2.2.x 迁移
+
+- 无需数据库迁移，也不会把 QWeb 历史复制到 PicStatus。
+- 原有命令别名、`PS_ONLY_SU`、`PS_NEED_AT`、外部模板、Collector 和随命令附图/回复图均保留。
+- 推荐把 `PS_QWEB_STATUS_URL` 改为 `PS_QWEB_API_URL`；旧配置可以继续运行，但只有旧
+  `/public/status` 可用时仅展示兼容摘要。
+- QWeb 已配置时，裸命令默认变为 compact 统一总览；使用 `状态 本机` 可固定查看原本的
+  CPU、内存、磁盘、网络和进程详细卡。
+- `PS_DEFAULT_PIC_FORMAT` 现在会实际控制浏览器截图输出为 `jpeg` 或 `png`。
 
 ## 📞 联系 (原项目)
 
@@ -191,6 +231,15 @@ Telegram：[@lgc2333](https://t.me/lgc2333)
 感谢大家的赞助！你们的赞助将是我继续创作的动力！
 
 ## 📝 更新日志
+
+### 2.3.0
+
+- 对接 QWeb schema v3 公开拓扑与持久化历史，新增总览、拓扑、节点/链路、资源、消息和事故卡。
+- QWeb 改为命令级共享客户端，增加请求合并、10 秒快照缓存、60 秒历史缓存与最多 5 分钟
+  的醒目过期降级，避免 QWeb 采集 PicStatus 时形成回环。
+- 默认模板重构为 1080px Web 风格玻璃仪表盘，并加入本地 SVG 拓扑和历史曲线。
+- 收紧公开字段与 `display_policy`，QWeb 请求不再继承进程代理。
+- 合并背景图代理、退避和本地降级修复，修复 `PS_DEFAULT_PIC_FORMAT` 未生效。
 
 ### 2.2.4 & 2.2.5
 

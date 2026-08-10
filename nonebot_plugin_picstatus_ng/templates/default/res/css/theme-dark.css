@@ -1,23 +1,20 @@
-* {
-  --primary-text-color: #d0d6e2;
-  --secondary-text-color: #abb2bf;
-
-  --default-background: #d0d6e2aa;
-  --background-mask-color: #282c3455;
-  --card-background-color: #282c3488;
-  --default-box-shadow: 2px 2px 6px #abb2bf66;
-
-  --label-default-bg-color: #282c34aa;
-  --label-red-bg-color: #e06c75aa;
-  --label-orange-bg-color: #d19a66aa;
-  --label-yellow-bg-color: #e5c07baa;
-  --label-green-bg-color: #98c379aa;
-  --label-cyan-bg-color: #56b6c2aa;
-  --label-blue-bg-color: #61afefaa;
-  --label-purple-bg-color: #c678ddaa;
-  --label-gray-bg-color: #737c8caa;
-  --label-black-bg-color: #d0d6e2aa;
-  --label-black-text-color: #282c34;
-
-  --segment-color: #5c6370;
+:root {
+  --ink: #e5edf1;
+  --muted: #a9bbc4;
+  --subtle: #7e929d;
+  --surface: rgba(18, 34, 43, .94);
+  --surface-soft: rgba(27, 47, 57, .91);
+  --line: rgba(176, 208, 216, .14);
+  --line-strong: rgba(176, 208, 216, .25);
+  --brand: #45cbc7;
+  --brand-bright: #65ded5;
+  --brand-soft: rgba(69, 203, 199, .13);
+  --shadow: 0 18px 44px rgba(0, 0, 0, .32);
 }
+.dashboard-mask { background: linear-gradient(135deg, rgba(7,18,25,.91), rgba(13,30,39,.86)); }
+.runtime-node, .topology-groups .runtime-node.compact { background: rgba(20,38,47,.95); }
+.topology-canvas { background: repeating-linear-gradient(0deg, transparent 0 27px, rgba(120,170,182,.08) 28px), repeating-linear-gradient(90deg, transparent 0 27px, rgba(120,170,182,.08) 28px), rgba(12,29,38,.96); }
+.unavailable-card { background: rgba(55,25,29,.94); }
+.freshness-banner { background: rgba(18,42,49,.96); }
+.freshness-banner.stale { background: rgba(55,25,29,.96); }
+.dashboard-footer { background: rgba(18,34,43,.88); }

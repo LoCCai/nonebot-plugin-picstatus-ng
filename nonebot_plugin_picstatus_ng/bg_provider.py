@@ -5,15 +5,13 @@ import sys
 import time
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterable, Callable
-from math import floor
 from pathlib import Path
 from typing import Generic, NamedTuple, ParamSpec, TypeAlias, TypedDict, TypeVar
-from typing_extensions import override
 
-from cookit.common import race
 from cookit.loguru import warning_suppress
 from httpx import AsyncClient, Response
 from nonebot import get_driver, logger
+from typing_extensions import override
 
 from .config import BG_PRELOAD_CACHE_DIR, DEFAULT_BG_PATH, config
 
@@ -43,6 +41,10 @@ P = ParamSpec("P")
 DEFAULT_MIME = "application/octet-stream"
 
 registered_bg_providers: dict[str, BGProviderType] = {}
+
+
+class BackgroundFetchError(RuntimeError):
+    """A provider failed to return the requested number of backgrounds."""
 
 
 def get_bg_files() -> list["Path"]:
@@ -79,14 +81,21 @@ def bg_provider(name: str | None = None):
 
 
 def iter_batch_sizes(size: int, max_size: int):
-    if size <= max_size:
-        yield size
-    else:
-        full_sizes = floor(max_size / size)
-        for _ in range(full_sizes):
-            yield max_size
-        if rest_count := full_sizes * max_size:
-            yield rest_count
+    if max_size <= 0:
+        raise ValueError("max_size must be greater than zero")
+    if size <= 0:
+        return
+    full_batches, remainder = divmod(size, max_size)
+    for _ in range(full_batches):
+        yield max_size
+    if remainder:
+        yield remainder
+
+
+def background_proxy() -> str | None:
+    if not config.ps_bg_use_proxy:
+        return None
+    return config.ps_bg_proxy if config.ps_bg_proxy is not None else config.proxy
 
 
 def resp_to_bg_data(resp: Response):
@@ -104,8 +113,11 @@ class CoIterator(ABC, Generic[T]):
     async def run_tasks(self): ...
 
     async def run(self):
-        await self.run_tasks()
-        await self.queue.put(None)
+        try:
+            await self.run_tasks()
+        finally:
+            # Never leave the consumer blocked when a provider task fails.
+            await self.queue.put(None)
 
     async def __aiter__(self):
         async with TaskGroup() as t:
@@ -123,19 +135,16 @@ class LoliBGProvider(CoIterator[BgData]):
 
     async def task_piece(self, cli: AsyncClient):
         async with self.sem:
-            with warning_suppress("Failed to fetch image"):
-                x = resp_to_bg_data(
-                    (
-                        await cli.get("https://www.loliapi.com/acg/pe/")
-                    ).raise_for_status(),
-                )
-                await self.queue.put(x)
+            x = resp_to_bg_data(
+                (await cli.get("https://www.loliapi.com/acg/pe/")).raise_for_status(),
+            )
+            await self.queue.put(x)
 
     @override
     async def run_tasks(self):
         async with AsyncClient(
             follow_redirects=True,
-            proxy=config.proxy,
+            proxy=background_proxy(),
             timeout=config.ps_req_timeout,
         ) as cli:
             await aio.gather(*(self.task_piece(cli) for _ in range(self.num)))
@@ -162,24 +171,23 @@ class LoliconBGProvider(CoIterator[BgData]):
         self.url_queue = aio.Queue[str | None]()
 
     async def do_fetch_urls_piece(self, num: int, cli: AsyncClient):
-        with warning_suppress("Failed to fetch urls"):
-            resp = await cli.get(
-                "https://api.lolicon.app/setu/v2",
-                params={
-                    "num": num,
-                    "r18": config.ps_bg_lolicon_r18_type,
-                    "proxy": "false",
-                    "excludeAI": "true",
-                },
-            )
-            data: LoliconResp = resp.raise_for_status().json()
-            for x in data["data"]:
-                await self.url_queue.put(x["urls"]["original"])
+        resp = await cli.get(
+            "https://api.lolicon.app/setu/v2",
+            params={
+                "num": num,
+                "r18": config.ps_bg_lolicon_r18_type,
+                "proxy": "false",
+                "excludeAI": "true",
+            },
+        )
+        data: LoliconResp = resp.raise_for_status().json()
+        for x in data["data"]:
+            await self.url_queue.put(x["urls"]["original"])
 
     async def fetch_urls_task_f(self):
         async with AsyncClient(
             follow_redirects=True,
-            proxy=config.proxy,
+            proxy=background_proxy(),
             timeout=config.ps_req_timeout,
         ) as cli:
             for x in iter_batch_sizes(self.num, 20):
@@ -188,15 +196,14 @@ class LoliconBGProvider(CoIterator[BgData]):
 
     async def fetch_image(self, url: str, cli: AsyncClient):
         async with self.sem:
-            with warning_suppress("Failed to fetch image"):
-                bg = resp_to_bg_data((await cli.get(url)).raise_for_status())
-                await self.queue.put(bg)
+            bg = resp_to_bg_data((await cli.get(url)).raise_for_status())
+            await self.queue.put(bg)
 
     @override
     async def run_tasks(self):
         pixiv_client = AsyncClient(
             follow_redirects=True,
-            proxy=config.proxy,
+            proxy=background_proxy(),
             timeout=config.ps_req_timeout,
             headers={
                 "User-Agent": (
@@ -216,7 +223,15 @@ class LoliconBGProvider(CoIterator[BgData]):
 
 @bg_provider()
 async def local(num: int):
-    files = random.sample(BG_FILES, num)
+    if num <= 0:
+        return
+    # random.sample raises when an operator configures fewer files than the
+    # preload count. Reusing local files is preferable to losing the fallback.
+    files = (
+        random.sample(BG_FILES, num)
+        if num <= len(BG_FILES)
+        else random.choices(BG_FILES, k=num)
+    )
     # logger.debug(f"Chosen background `{files}`")
     for x in files:
         yield BgFileData(
@@ -239,18 +254,17 @@ async def _fetch_bg_from_url(url: str, num: int) -> AsyncIterable[BgData]:
     sem = aio.Semaphore(4)
     async with AsyncClient(
         follow_redirects=True,
-        proxy=config.proxy,
+        proxy=background_proxy(),
         timeout=config.ps_req_timeout,
     ) as cli:
         queue: aio.Queue[BgData | None] = aio.Queue()
 
         async def fetch_one():
             async with sem:
-                with warning_suppress("Failed to fetch image from url"):
-                    x = resp_to_bg_data(
-                        (await cli.get(url)).raise_for_status(),
-                    )
-                    await queue.put(x)
+                x = resp_to_bg_data(
+                    (await cli.get(url)).raise_for_status(),
+                )
+                await queue.put(x)
 
         async def run_tasks():
             await aio.gather(*(fetch_one() for _ in range(num)))
@@ -262,14 +276,17 @@ async def _fetch_bg_from_url(url: str, num: int) -> AsyncIterable[BgData]:
                 yield x
 
 
-async def fetch_bg(num: int) -> AsyncIterable[BgData]:
-    provider = config.ps_bg_provider
-    if provider.startswith(("http://", "https://")):
-        async for x in _fetch_bg_from_url(provider, num):
-            yield x
+async def fetch_bg(
+    num: int,
+    on_failure: Callable[[Exception], None] | None = None,
+) -> AsyncIterable[BgData]:
+    if num <= 0:
         return
 
-    if provider not in registered_bg_providers:
+    provider_name = config.ps_bg_provider
+    if provider_name not in registered_bg_providers and not provider_name.startswith(
+        ("http://", "https://")
+    ):
         logger.warning(
             f"Unknown background provider `{config.ps_bg_provider}`, fallback to local",
         )
@@ -277,27 +294,36 @@ async def fetch_bg(num: int) -> AsyncIterable[BgData]:
             yield x
         return
 
-    # at least we should return one image (x)
-    # has_img = False
+    yielded = 0
+    failure: Exception | None = None
     try:
-        provider = registered_bg_providers[config.ps_bg_provider]
-        async for x in provider(num):
-            # has_img = True
-            yield x
-    except Exception:
-        logger.exception(
-            "Error when getting background, fallback to get one local bg",
+        provider = (
+            _fetch_bg_from_url
+            if provider_name.startswith(("http://", "https://"))
+            else registered_bg_providers[provider_name]
         )
-        async for x in local(1):
+        args = (provider_name, num) if provider is _fetch_bg_from_url else (num,)
+        async for x in provider(*args):
+            yielded += 1
             yield x
-    # else:
-    #     if has_img:
-    #         return
-    #     logger.warning(
-    #         "Background provider returned empty iterator, fallback to get one local bg",
-    #     )
-    #     async for x in local(1):
-    #         yield x
+    except Exception as exc:  # noqa: BLE001 - extension providers may raise anything
+        failure = exc
+
+    missing = max(0, num - yielded)
+    if missing:
+        failure = failure or BackgroundFetchError(
+            f"background provider `{provider_name}` returned {yielded}/{num} images"
+        )
+        if on_failure:
+            on_failure(failure)
+        else:
+            logger.warning(
+                "Background provider %r failed (%s); using local backgrounds",
+                provider_name,
+                failure,
+            )
+        async for x in local(missing):
+            yield x
 
 
 def cache_bg(bg: BgBytesData):
@@ -337,78 +363,99 @@ class BgPreloader:
         self.preload_count = preload_count
         self.background_queue = aio.Queue[BgData]()
         self.current_load_task_main: aio.Task | None = None
-        self.consumed_in_loading: bool = False
-        self.image_got_signal = aio.Event()
+        self._stopping = False
+        self._failure_count = 0
+        self._next_retry_at = 0.0
         self.fire_tasks: set[aio.Task] = set()
 
     # we allow fetch_bg return less image than we require
-    async def preload_task(
-        self,
-        count: int,
-        fire: bool = False,
-        fire_done_signal: aio.Event | None = None,
-    ):
-        logger.debug(f"Preload task started, will preload {count} images, {fire=}")
-        try:
-            async for x in fetch_bg(count):
-                logger.debug("Got one image")
-                if self.preload_count > 0 or (
-                    fire_done_signal and fire_done_signal.is_set()
-                ):
-                    x = cache_bg(x) if isinstance(x, BgBytesData) else x
-                await self.background_queue.put(x)
-                self.image_got_signal.set()
-                self.image_got_signal.clear()
-        except Exception:
-            logger.exception("Unexpected error occurred in preload task")
-        else:
-            logger.debug("Preload task finished")
+    def _retry_delay(self) -> float:
+        return max(0.0, self._next_retry_at - time.monotonic())
 
-        if fire:
-            return
-        if (
-            self.consumed_in_loading
-            or self.background_queue.qsize() < self.preload_count
-        ):
-            self.consumed_in_loading = False
-            self.start_preload()
-        else:
-            self.current_load_task_main = None
+    def _record_failure(self, exc: Exception) -> None:
+        self._failure_count += 1
+        base = min(
+            config.ps_bg_retry_max,
+            config.ps_bg_retry_initial
+            * (2 ** min(self._failure_count - 1, 30)),
+        )
+        jitter = random.uniform(
+            -config.ps_bg_retry_jitter,
+            config.ps_bg_retry_jitter,
+        )
+        delay = max(0.1, base * (1 + jitter))
+        self._next_retry_at = time.monotonic() + delay
+        # This is the only provider-failure log site, so a failed batch cannot
+        # produce one message per image or spin cycle.
+        logger.warning(
+            "Background preload failed (%s); local fallback active, retrying in %.1fs",
+            exc,
+            delay,
+        )
+
+    async def preload_task(self, target_size: int):
+        logger.debug(
+            "Preload task started, target queue size=%s",
+            target_size,
+        )
+        try:
+            delay = self._retry_delay()
+            if delay:
+                await aio.sleep(delay)
+            if self._stopping:
+                return
+
+            count = max(0, target_size - self.background_queue.qsize())
+            failures: list[Exception] = []
+            async for x in fetch_bg(count, failures.append):
+                x = cache_bg(x) if isinstance(x, BgBytesData) else x
+                await self.background_queue.put(x)
+
+            if failures:
+                self._record_failure(failures[0])
+            else:
+                self._failure_count = 0
+                self._next_retry_at = 0.0
+                logger.debug("Preload task finished")
+        except aio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - keep the preload loop alive
+            self._record_failure(exc)
+        finally:
+            if self.current_load_task_main is aio.current_task():
+                self.current_load_task_main = None
 
     def start_preload(self, force: bool = False):
-        count = self.preload_count - self.background_queue.qsize()
-        if count <= 0 and not force:
+        if self._stopping:
+            return
+        target_size = max(self.preload_count, 1 if force else 0)
+        if self.background_queue.qsize() >= target_size:
             logger.debug(
                 "Current background queue size meets preload count, skip preload",
             )
             return
-        task = aio.create_task(self.preload_task(count))
-        self.current_load_task_main = task
+        if self.current_load_task_main and not self.current_load_task_main.done():
+            return
+        self.current_load_task_main = aio.create_task(
+            self.preload_task(target_size),
+            name="picstatus-background-preloader",
+        )
 
     def set_defer_preload(self):
-        if self.current_load_task_main:
-            logger.debug("Main preload task already running, set flag")
-            self.consumed_in_loading = True
-        else:
-            self.start_preload()
+        self.start_preload()
 
     async def _get_on_fire(self) -> BgBytesData:
-        task_done_signal = aio.Event()
-        fire_task = aio.create_task(
-            self.preload_task(1, fire=True, fire_done_signal=task_done_signal),
-        )
-        fire_task.add_done_callback(lambda _: task_done_signal.set())
-        fire_task.add_done_callback(lambda _: self.fire_tasks.discard(fire_task))
-        self.fire_tasks.add(fire_task)
+        self.start_preload(force=True)
+        task = self.current_load_task_main
+        # During backoff callers must not wait for the remote provider. Return
+        # the local image immediately while the one supervised task sleeps.
+        if self._retry_delay() > 0:
+            return await get_one_fallback()
         try:
-            await race(
-                # self.image_got_signal.wait(),  # lazy to handle this racing condition now
-                task_done_signal.wait(),
-                aio.sleep(15),
-            )
-        finally:
-            task_done_signal.set()
-            # fire_task.cancel()  # should we cancel here? i'm letting it cache to queue
+            if task:
+                await aio.wait_for(aio.shield(task), timeout=15)
+        except TimeoutError:
+            logger.warning("Background preload timed out; using local background")
 
         if not self.background_queue.empty():
             bg = await self.background_queue.get()
@@ -420,7 +467,7 @@ class BgPreloader:
         return await get_one_fallback()
 
     async def get(self) -> BgBytesData:
-        self.set_defer_preload()
+        self.start_preload(force=True)
 
         while not self.background_queue.empty():
             bg = await self.background_queue.get()
@@ -432,6 +479,20 @@ class BgPreloader:
         # if they not, we should fetch
         return await self._get_on_fire()
 
+    async def shutdown(self) -> None:
+        self._stopping = True
+        tasks = [
+            task
+            for task in (self.current_load_task_main, *self.fire_tasks)
+            if task is not None and not task.done()
+        ]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await aio.gather(*tasks, return_exceptions=True)
+        self.current_load_task_main = None
+        self.fire_tasks.clear()
+
 
 bg_preloader = BgPreloader(config.ps_bg_preload_count)
 
@@ -440,5 +501,4 @@ driver = get_driver()
 
 @driver.on_shutdown
 async def _():
-    for t in bg_preloader.fire_tasks:
-        t.cancel()
+    await bg_preloader.shutdown()

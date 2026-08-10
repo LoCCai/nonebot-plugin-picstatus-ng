@@ -22,7 +22,7 @@ from ..pw_render import (
 
 require("nonebot_plugin_htmlrender")
 
-from nonebot_plugin_htmlrender import get_new_page  # noqa: E402
+from nonebot_plugin_htmlrender import get_new_page
 
 if TYPE_CHECKING:
     from ...bg_provider import BgBytesData
@@ -56,7 +56,9 @@ COMPONENT_COLLECTORS = {
     "disk": {"disk_usage", "disk_io"},
     "network": {"network_io", "network_connection"},
     "process": {"process_status"},
-    "qweb": {"qweb_status"},
+    # QWeb is request-scoped and intentionally not part of collect_all().
+    # QWeb itself calls collect_all() for the local snapshot.
+    "qweb": set(),
     "footer": {
         "nonebot_version",
         "ps_version",
@@ -95,11 +97,11 @@ class TemplateConfig(BaseModel):
     ps_default_use_periodic: bool = True
 
     @field_validator("ps_default_additional_css")
-    def resolve_css_url(cls, v: list[str]):  # noqa: N805
+    def resolve_css_url(cls, v: list[str]):
         return [resolve_file_url(x, {"default/res/css": CSS_PATH}) for x in v]
 
     @field_validator("ps_default_additional_script")
-    def resolve_script_url(cls, v: list[str]):  # noqa: N805
+    def resolve_script_url(cls, v: list[str]):
         return [resolve_file_url(x) for x in v]
 
 
@@ -121,7 +123,7 @@ async def default(collected: dict[str, Any], bg: "BgBytesData", **_) -> bytes:
             del collected[k]
             k = PERIODIC_COLLECTORS_MAP_REVERSE[k]
         if isinstance(v, deque):
-            collected[k] = v[0]
+            collected[k] = v[-1] if v else None
 
     template = ENVIRONMENT.get_template("index.html.jinja")
     html = await template.render_async(d=collected, config=template_config)
@@ -139,4 +141,4 @@ async def default(collected: dict[str, Any], bg: "BgBytesData", **_) -> bytes:
         await page.wait_for_selector("body.done")
         elem = await page.query_selector(".main-background")
         assert elem
-        return await elem.screenshot(type="jpeg")
+        return await elem.screenshot(type=template_config.ps_default_pic_format)

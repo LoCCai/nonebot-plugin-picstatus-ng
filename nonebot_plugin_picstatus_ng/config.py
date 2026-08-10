@@ -55,14 +55,26 @@ class ConfigModel(BaseModel):
     ps_need_at: bool = False
     ps_reply_target: bool = True
     ps_req_timeout: int | None = 10
+    ps_qweb_api_url: AnyHttpUrl | None = None
     ps_qweb_status_url: AnyHttpUrl | None = None
     ps_qweb_status_token: SecretStr | None = None
     ps_qweb_status_timeout: float = Field(default=5.0, gt=0, le=30)
+    ps_qweb_proxy: str | None = None
+    ps_qweb_cache_ttl: float = Field(default=10.0, ge=0, le=300)
+    ps_qweb_stale_ttl: float = Field(default=300.0, ge=0, le=300)
     # endregion
 
     # region style
     ps_bg_provider: str = "loli"
     ps_bg_preload_count: int = 2
+    # Background networking is intentionally independent from QWeb and other
+    # plugin HTTP clients. Keep the historical global proxy fallback while
+    # allowing operators to bypass or override it explicitly.
+    ps_bg_use_proxy: bool = True
+    ps_bg_proxy: str | None = None
+    ps_bg_retry_initial: float = Field(default=5.0, gt=0, le=300)
+    ps_bg_retry_max: float = Field(default=300.0, gt=0, le=3600)
+    ps_bg_retry_jitter: float = Field(default=0.2, ge=0, le=1)
     ps_bg_lolicon_r18_type: Literal[0, 1, 2] = 0
     ps_bg_local_path: Path = DEFAULT_BG_PATH
     ps_default_avatar: Path = DEFAULT_AVATAR_PATH
